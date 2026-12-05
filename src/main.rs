@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fs;
 
 fn main() {
-    let content = fs::read_to_string("data/security_logs.txt")
-        .expect("Failed to read security log file");
+    let content =
+        fs::read_to_string("data/security_logs.txt").expect("Failed to read security log file");
 
     let mut total = 0;
     let mut successful = 0;
@@ -71,8 +71,7 @@ fn main() {
 
     println!("{}", report);
 
-    fs::write("reports/security_report.txt", &report)
-        .expect("Failed to generate security report");
+    fs::write("reports/security_report.txt", &report).expect("Failed to generate security report");
 
     println!("Report saved to reports/security_report.txt");
 }
