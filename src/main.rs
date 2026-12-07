@@ -1,86 +1,100 @@
-use std::collections::HashMap;
+mod analyzer;
+mod app;
+mod selftest;
+mod ui;
+
 use std::fs;
+use std::io::IsTerminal;
+use std::path::PathBuf;
 
+pub const DEFAULT_LOG_PATH: &str = "data/security_logs.txt";
+pub const REPORT_PATH: &str = "reports/security_report.txt";
+
+/// Analyze raw log content and return the plain-text security report.
+///
+/// The parsing/detection logic lives in `analyzer::analyze`; this function
+/// keeps the original signature and output format used by the CLI and tests.
 fn analyze_logs(content: &str) -> String {
-    let mut total = 0;
-    let mut successful = 0;
-    let mut failed = 0;
-    let mut failed_by_ip: HashMap<String, u32> = HashMap::new();
-
-    for line in content.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
-
-        let fields: Vec<&str> = line.split(',').collect();
-
-        if fields.len() != 3 {
-            continue;
-        }
-
-        let ip = fields[1].trim();
-        let status = fields[2].trim();
-
-        match status {
-            "SUCCESS" => {
-                total += 1;
-                successful += 1;
-            }
-            "FAILED" => {
-                total += 1;
-                failed += 1;
-                *failed_by_ip.entry(ip.to_string()).or_insert(0) += 1;
-            }
-            _ => continue,
-        }
-    }
-
-    let mut suspicious: Vec<_> = failed_by_ip
-        .iter()
-        .filter(|(_, count)| **count >= 3)
-        .collect();
-
-    suspicious.sort_by(|a, b| a.0.cmp(b.0));
-
-    let mut report = String::new();
-
-    report.push_str("SECURITY LOG ANALYSIS REPORT\n");
-    report.push_str("============================\n\n");
-    report.push_str(&format!("Total Login Attempts: {}\n", total));
-    report.push_str(&format!("Successful Logins: {}\n", successful));
-    report.push_str(&format!("Failed Logins: {}\n\n", failed));
-    report.push_str("Suspicious IP Addresses:\n");
-
-    if suspicious.is_empty() {
-        report.push_str("No suspicious activity detected.\n");
-    } else {
-        for (ip, count) in &suspicious {
-            report.push_str(&format!("{} - {} failed attempts\n", ip, count));
-        }
-    }
-
-    let security_status = if suspicious.is_empty() {
-        "NORMAL"
-    } else {
-        "WARNING"
-    };
-
-    report.push_str(&format!("\nSecurity Status: {}\n", security_status));
-
-    report
+    analyzer::format_report(&analyzer::analyze(content))
 }
 
-fn main() {
-    let content =
-        fs::read_to_string("data/security_logs.txt").expect("Failed to read security log file");
+/// Original command-line behaviour: print the report and save it to disk.
+fn run_cli(log_path: &PathBuf) {
+    let content = fs::read_to_string(log_path).expect("Failed to read security log file");
 
     let report = analyze_logs(&content);
 
     println!("{}", report);
 
-    fs::write("reports/security_report.txt", &report).expect("Failed to generate security report");
+    fs::write(REPORT_PATH, &report).expect("Failed to generate security report");
 
-    println!("Report saved to reports/security_report.txt");
+    println!("Report saved to {}", REPORT_PATH);
+}
+
+fn print_usage() {
+    println!(
+        "Rust Security Log Analyzer
+
+USAGE:
+    cargo run [-- OPTIONS]
+
+OPTIONS:
+    --tui            Launch the interactive terminal dashboard (default in a terminal)
+    --cli            Print the classic text report and save it to {REPORT_PATH}
+    --file <PATH>    Log file to analyze (default: {DEFAULT_LOG_PATH})
+    -h, --help       Show this help"
+    );
+}
+
+enum Mode {
+    Auto,
+    Tui,
+    Cli,
+}
+
+fn main() {
+    let mut mode = Mode::Auto;
+    let mut log_path = PathBuf::from(DEFAULT_LOG_PATH);
+
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--cli" => mode = Mode::Cli,
+            "--tui" => mode = Mode::Tui,
+            "--file" | "-f" => match args.next() {
+                Some(path) => log_path = PathBuf::from(path),
+                None => {
+                    eprintln!("error: --file requires a path");
+                    std::process::exit(2);
+                }
+            },
+            "-h" | "--help" => {
+                print_usage();
+                return;
+            }
+            other => {
+                eprintln!("error: unknown argument '{other}'\n");
+                print_usage();
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let use_tui = match mode {
+        Mode::Tui => true,
+        Mode::Cli => false,
+        // Fall back to the classic report when output is piped/redirected.
+        Mode::Auto => std::io::stdout().is_terminal(),
+    };
+
+    if use_tui {
+        if let Err(err) = app::run(log_path) {
+            eprintln!("TUI error: {err}");
+            std::process::exit(1);
+        }
+    } else {
+        run_cli(&log_path);
+    }
 }
 
 #[cfg(test)]
