@@ -136,7 +136,7 @@ impl App {
             analysis: None,
             load_info: None,
             message: Some((
-                "Press [L] to load/reload the security log.".into(),
+                "Press [r] to load/reload the security log.".into(),
                 MessageKind::Info,
             )),
             show_help: false,
@@ -195,7 +195,7 @@ impl App {
     /// Write the classic text report (same format as the CLI).
     fn export_report(&mut self) {
         let Some(result) = &self.analysis else {
-            self.set_message("Nothing to export — load the log file first [L].", MessageKind::Error);
+            self.set_message("Nothing to export — load the log file first [r].", MessageKind::Error);
             return;
         };
         let report = analyzer::format_report(result);
@@ -334,14 +334,14 @@ impl App {
             KeyCode::Char('2') => self.tab = Tab::LogAnalysis,
             KeyCode::Char('3') => self.tab = Tab::SuspiciousIps,
             KeyCode::Char('4') => self.tab = Tab::Testing,
-            KeyCode::Char('l') | KeyCode::Char('L') => self.load_logs(),
+            KeyCode::Char('r') | KeyCode::Char('R') => self.load_logs(),
             KeyCode::Char('e') | KeyCode::Char('E') => self.export_report(),
             KeyCode::Char('f') | KeyCode::Char('F') if self.tab == Tab::LogAnalysis => {
                 self.filter = self.filter.next();
                 let empty = self.filtered_records().is_empty();
                 self.records_state.select(if empty { None } else { Some(0) });
             }
-            KeyCode::Char('r') | KeyCode::Char('R') if self.tab == Tab::Testing => {
+            KeyCode::Char('t') | KeyCode::Char('T') if self.tab == Tab::Testing => {
                 self.run_self_tests()
             }
             KeyCode::Char('c') | KeyCode::Char('C') if self.tab == Tab::Testing => {
@@ -406,11 +406,10 @@ fn event_loop(terminal: &mut DefaultTerminal, mut app: App) -> io::Result<()> {
     let tick_rate = Duration::from_millis(200);
     while app.running {
         terminal.draw(|frame| ui::draw(frame, &mut app))?;
-        if event::poll(tick_rate)? {
-            if let Event::Key(key) = event::read()? {
+        if event::poll(tick_rate)?
+            && let Event::Key(key) = event::read()? {
                 app.handle_key(key);
             }
-        }
         app.poll_background();
         app.tick = app.tick.wrapping_add(1);
     }
